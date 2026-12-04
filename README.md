@@ -1,5 +1,7 @@
 # Vault credential broker for AI agents
 
+[Read the published guide](https://abhaybhargav.github.io/credential-broker/)
+
 The agent supplies an operation name and an optional JSON object. The Go daemon resolves the name against its role policy. For HTTP, it reads a Vault KV v2 field and authenticates the configured upstream request. For PostgreSQL, it obtains a short-lived login from the Vault database secrets engine and runs the configured query. The agent receives the permitted result. The Unix socket API and the stdio MCP adapter use the same policy.
 
 ## Run the Compose demo
