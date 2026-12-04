@@ -30,6 +30,7 @@
 <li><a href="#khajaane" id="toc-khajaane">Khajaane</a>
 <ul>
 <li><a href="#install-the-agent-skills-and-cli" id="toc-install-the-agent-skills-and-cli">Install the agent skills and CLI</a></li>
+<li><a href="#maintainer-releases" id="toc-maintainer-releases">Maintainer releases</a></li>
 <li><a href="#run-the-compose-demo" id="toc-run-the-compose-demo">Run the Compose demo</a></li>
 <li><a href="#build-and-configure" id="toc-build-and-configure">Build and configure</a></li>
 <li><a href="#call-through-mcp" id="toc-call-through-mcp">Call through MCP</a></li>
@@ -53,9 +54,11 @@
 mkdir -p .agents/skills                 # Use .claude/skills for Claude Code
 cp -R /tmp/khajaane-skills/skills/khajaane .agents/skills/
 # Add khajaane-operator only to an operator&#39;s harness.</code></pre>
-<p>Download the platform archive and checksum list from <a href="https://github.com/abhaybhargav/khajaane/releases/latest">GitHub Releases</a>. Archive names use <code>linux</code> or <code>darwin</code> with <code>amd64</code> for x86-64 and <code>arm64</code> for ARM64. Verify the archive before extracting it. For example, on Linux x86-64:</p>
-<pre class="sh"><code>grep &#39;  khajaane_0.1.0_linux_amd64.tar.gz$&#39; SHA256SUMS | sha256sum -c -
-tar -xzf khajaane_0.1.0_linux_amd64.tar.gz
+<p>Download the platform archive and checksum list from <a href="https://github.com/abhaybhargav/khajaane/releases/latest">GitHub Releases</a>. Archive names use <code>linux</code> or <code>darwin</code> with <code>amd64</code> for x86-64 and <code>arm64</code> for ARM64. Verify the archive before extracting it. For example, on Linux x86-64, set the version to match the archive you downloaded:</p>
+<pre class="sh"><code>version=0.1.1
+archive=&quot;khajaane_${version}_linux_amd64.tar.gz&quot;
+awk -v archive=&quot;$archive&quot; &#39;$2 == archive&#39; SHA256SUMS | sha256sum -c -
+tar -xzf &quot;$archive&quot;
 install -d &quot;$HOME/.local/bin&quot;
 install -m 0755 khajaane &quot;$HOME/.local/bin/khajaane&quot;
 &quot;$HOME/.local/bin/khajaane&quot; --version</code></pre>
@@ -64,6 +67,8 @@ install -m 0755 khajaane &quot;$HOME/.local/bin/khajaane&quot;
 <pre class="sh"><code>khajaane mcp /absolute/path/to/agent.sock
 khajaane call /absolute/path/to/agent.sock list-catalog
 printf &#39;%s&#39; &#39;{&quot;sku&quot;:&quot;A-100&quot;}&#39; | khajaane call /absolute/path/to/agent.sock find-item -</code></pre>
+<h2 id="maintainer-releases">Maintainer releases</h2>
+<p>Push a stable version tag such as <code>v0.1.1</code> to publish GitHub Release downloads. The <a href="https://github.com/abhaybhargav/khajaane/actions/workflows/release.yml">release workflow</a> tests the source, builds Linux and macOS binaries for x86-64 and ARM64, verifies the archives and CLI version, and publishes the binaries, skill bundle, and SHA-256 checksums. The tag supplies the version printed by the release executable. A manual workflow run builds downloadable Actions artifacts without publishing a release.</p>
 <h2 id="run-the-compose-demo">Run the Compose demo</h2>
 <p>Clone the repository and start the demo:</p>
 <pre class="sh"><code>git clone https://github.com/abhaybhargav/khajaane.git

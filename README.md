@@ -17,11 +17,13 @@ cp -R /tmp/khajaane-skills/skills/khajaane .agents/skills/
 # Add khajaane-operator only to an operator's harness.
 ```
 
-Download the platform archive and checksum list from [GitHub Releases](https://github.com/abhaybhargav/khajaane/releases/latest). Archive names use `linux` or `darwin` with `amd64` for x86-64 and `arm64` for ARM64. Verify the archive before extracting it. For example, on Linux x86-64:
+Download the platform archive and checksum list from [GitHub Releases](https://github.com/abhaybhargav/khajaane/releases/latest). Archive names use `linux` or `darwin` with `amd64` for x86-64 and `arm64` for ARM64. Verify the archive before extracting it. For example, on Linux x86-64, set the version to match the archive you downloaded:
 
 ```sh
-grep '  khajaane_0.1.0_linux_amd64.tar.gz$' SHA256SUMS | sha256sum -c -
-tar -xzf khajaane_0.1.0_linux_amd64.tar.gz
+version=0.1.1
+archive="khajaane_${version}_linux_amd64.tar.gz"
+awk -v archive="$archive" '$2 == archive' SHA256SUMS | sha256sum -c -
+tar -xzf "$archive"
 install -d "$HOME/.local/bin"
 install -m 0755 khajaane "$HOME/.local/bin/khajaane"
 "$HOME/.local/bin/khajaane" --version
@@ -36,6 +38,10 @@ khajaane mcp /absolute/path/to/agent.sock
 khajaane call /absolute/path/to/agent.sock list-catalog
 printf '%s' '{"sku":"A-100"}' | khajaane call /absolute/path/to/agent.sock find-item -
 ```
+
+## Maintainer releases
+
+Push a stable version tag such as `v0.1.1` to publish GitHub Release downloads. The [release workflow](https://github.com/abhaybhargav/khajaane/actions/workflows/release.yml) tests the source, builds Linux and macOS binaries for x86-64 and ARM64, verifies the archives and CLI version, and publishes the binaries, skill bundle, and SHA-256 checksums. The tag supplies the version printed by the release executable. A manual workflow run builds downloadable Actions artifacts without publishing a release.
 
 ## Run the Compose demo
 

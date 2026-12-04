@@ -27,7 +27,7 @@ func main() {
 	}
 }
 
-const version = "0.1.0"
+var version = "dev"
 
 func run(args []string) error {
 	usage := errors.New("usage: khajaane serve CONFIG | khajaane mcp SOCKET | khajaane call SOCKET OPERATION [JSON_OBJECT|-] | khajaane audit STATE | khajaane --version")
