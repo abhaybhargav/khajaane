@@ -1,0 +1,24 @@
+{
+  "Socket": "/run/credential-broker/agent.sock",
+  "State": "/var/lib/credential-broker/audit.db",
+  "VaultAddress": "https://vault.example.com",
+  "Operations": {
+    "github-user": {
+      "Method": "GET",
+      "URL": "https://api.github.com/user",
+      "VaultPath": "secret/data/github",
+      "VaultField": "token",
+      "AuthHeader": "Authorization",
+      "AuthPrefix": "Bearer ",
+      "ResponseFields": [
+        "login",
+        "id",
+        "name"
+      ]
+    }
+  },
+  "VaultAppRole": {
+    "RoleIDFile": "/run/credential-broker-private/role-id",
+    "SecretIDFile": "/run/credential-broker-private/secret-id"
+  }
+}

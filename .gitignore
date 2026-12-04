@@ -1,0 +1,10 @@
+/broker
+*.db
+*.sock
+__pycache__/
+.env
+.env.*
+*.pem
+*.key
+*-secret-id
+*-role-id

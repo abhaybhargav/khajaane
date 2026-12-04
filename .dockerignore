@@ -1,0 +1,11 @@
+*
+!*.go
+!go.mod
+!go.sum
+!demo/
+!demo/broker.json
+!demo/run-broker.sh
+!demo/reader.mcp.json
+!demo/operator.mcp.json
+!web/
+!web/*

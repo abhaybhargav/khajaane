@@ -1,0 +1,107 @@
+name: credential-broker-demo
+services:
+  postgres:
+    image: postgres:16-bookworm
+    environment:
+      POSTGRES_DB: broker_demo
+      POSTGRES_PASSWORD: local-demo-postgres
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./demo/postgres.sql:/docker-entrypoint-initdb.d/01-demo.sql:ro
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d broker_demo"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  vault:
+    image: hashicorp/vault:1.21.4
+    entrypoint: ["/bin/sh", "/demo/bootstrap-vault.sh"]
+    environment:
+      VAULT_ADDR: http://127.0.0.1:8200
+      VAULT_AUDIT: ${VAULT_AUDIT:-true}
+    cap_add: [IPC_LOCK]
+    volumes:
+      - ./demo/bootstrap-vault.sh:/demo/bootstrap-vault.sh:ro
+      - broker-approle:/broker-approle
+      - vault-audit:/vault/audit
+    networks: [private]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /broker-approle/reader-secret-id && test -s /broker-approle/operator-secret-id && vault status >/dev/null"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  broker:
+    build:
+      context: .
+      target: broker
+    group_add: ["20001", "20002"]
+    ports:
+      - "${DASHBOARD_BIND:-127.0.0.1}:3000:3000"
+    environment:
+      DASHBOARD_HOST: ${DASHBOARD_HOST:-}
+      BROKER_AUDIT: ${BROKER_AUDIT:-true}
+    volumes:
+      - broker-approle:/broker-approle:ro
+      - broker-audit:/state
+      - reader-socket:/sockets/reader
+      - operator-socket:/sockets/operator
+    networks: [private, dashboard]
+    depends_on:
+      vault:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /sockets/reader/broker.sock && test -S /sockets/operator/broker.sock"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  claude:
+    build:
+      context: .
+      target: harness
+    image: credential-broker-demo-harness
+    profiles: [harness]
+    group_add: ["20001"]
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - reader-socket:/sockets/reader:ro
+    networks: [harness]
+    depends_on:
+      broker:
+        condition: service_healthy
+    entrypoint: ["claude", "--strict-mcp-config", "--mcp-config", "/etc/broker/reader.mcp.json"]
+
+  claude-operator:
+    image: credential-broker-demo-harness
+    profiles: [harness]
+    group_add: ["20002"]
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - operator-socket:/sockets/operator:ro
+    networks: [harness]
+    depends_on:
+      broker:
+        condition: service_healthy
+    entrypoint: ["claude", "--strict-mcp-config", "--mcp-config", "/etc/broker/operator.mcp.json"]
+
+networks:
+  private:
+    internal: true
+  harness:
+  dashboard:
+
+volumes:
+  postgres-data:
+  broker-approle:
+  vault-audit:
+  broker-audit:
+  reader-socket:
+  operator-socket:

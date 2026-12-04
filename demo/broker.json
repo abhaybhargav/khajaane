@@ -1,0 +1,62 @@
+{
+  "State": "/state/audit.db",
+  "VaultAddress": "http://vault:8200",
+  "AllowInsecureDemo": true,
+  "Roles": {
+    "reader": {
+      "Socket": "/sockets/reader/broker.sock",
+      "SocketGroup": 20001,
+      "Operations": [
+        "list-catalog",
+        "find-item"
+      ],
+      "VaultAppRole": {
+        "RoleIDFile": "/broker-approle/reader-role-id",
+        "SecretIDFile": "/broker-approle/reader-secret-id"
+      }
+    },
+    "operator": {
+      "Socket": "/sockets/operator/broker.sock",
+      "SocketGroup": 20002,
+      "Operations": [
+        "list-catalog",
+        "find-item",
+        "list-inventory"
+      ],
+      "VaultAppRole": {
+        "RoleIDFile": "/broker-approle/operator-role-id",
+        "SecretIDFile": "/broker-approle/operator-secret-id"
+      }
+    }
+  },
+  "Operations": {
+    "list-catalog": {
+      "VaultPath": "database/creds/catalog",
+      "Postgres": {
+        "DSN": "postgres://postgres:5432/broker_demo?sslmode=disable",
+        "SQL": "SELECT sku, title FROM demo.catalog ORDER BY sku LIMIT 20",
+        "MaxRows": 20
+      }
+    },
+    "find-item": {
+      "VaultPath": "database/creds/catalog",
+      "Postgres": {
+        "DSN": "postgres://postgres:5432/broker_demo?sslmode=disable",
+        "SQL": "SELECT sku, title FROM demo.catalog WHERE sku = $1::text",
+        "Parameters": [
+          "sku"
+        ],
+        "MaxRows": 1
+      }
+    },
+    "list-inventory": {
+      "VaultPath": "database/creds/inventory",
+      "Postgres": {
+        "DSN": "postgres://postgres:5432/broker_demo?sslmode=disable",
+        "SQL": "SELECT sku, on_hand FROM demo.inventory ORDER BY sku LIMIT 20",
+        "MaxRows": 20
+      }
+    }
+  },
+  "DashboardAddress": "0.0.0.0:3000"
+}

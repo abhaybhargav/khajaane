@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="" xml:lang="">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Vault credential broker guide</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="guide.css" />
+</head>
+<body>
+<nav id="TOC" role="doc-toc">
+<ul>
+<li><a href="#vault-credential-broker-for-ai-agents"
+id="toc-vault-credential-broker-for-ai-agents">Vault credential broker
+for AI agents</a>
+<ul>
+<li><a href="#run-the-compose-demo" id="toc-run-the-compose-demo">Run
+the Compose demo</a></li>
+<li><a href="#build-and-configure" id="toc-build-and-configure">Build
+and configure</a></li>
+<li><a href="#call-through-mcp" id="toc-call-through-mcp">Call through
+MCP</a></li>
+<li><a href="#call-from-any-harness-with-shell-or-unix-socket-access"
+id="toc-call-from-any-harness-with-shell-or-unix-socket-access">Call
+from any harness with shell or Unix socket access</a></li>
+<li><a href="#dynamic-postgresql-credentials"
+id="toc-dynamic-postgresql-credentials">Dynamic PostgreSQL
+credentials</a></li>
+<li><a href="#policy-and-state" id="toc-policy-and-state">Policy and
+state</a></li>
+<li><a href="#understand-the-trust-boundary"
+id="toc-understand-the-trust-boundary">Understand the trust
+boundary</a></li>
+<li><a href="#provision-a-production-approle"
+id="toc-provision-a-production-approle">Provision a production
+AppRole</a></li>
+<li><a href="#troubleshooting"
+id="toc-troubleshooting">Troubleshooting</a></li>
+</ul></li>
+</ul>
+</nav>
+<h1 id="vault-credential-broker-for-ai-agents">Vault credential broker
+for AI agents</h1>
+<p>The agent supplies an operation name and an optional JSON object. The
+Go daemon resolves the name against its role policy. For HTTP, it reads
+a Vault KV v2 field and authenticates the configured upstream request.
+For PostgreSQL, it obtains a short-lived login from the Vault database
+secrets engine and runs the configured query. The agent receives the
+permitted result. The Unix socket API and the stdio MCP adapter use the
+same policy.</p>
+<h2 id="run-the-compose-demo">Run the Compose demo</h2>
+<p>From this directory, run:</p>
+<pre class="sh"><code>docker compose --profile harness build
+docker compose up -d --wait</code></pre>
+<p>Compose starts Postgres, provisions two Vault database roles and
+broker policies, and starts the Go daemon. If your Docker builder needs
+a custom CA for Go or npm downloads, the Dockerfile accepts a BuildKit
+secret named <code>build_ca</code> containing the trusted PEM bundle. To
+verify the reader socket without model access:</p>
+<pre class="sh"><code>docker compose run --rm --entrypoint broker claude call /sockets/reader/broker.sock list-catalog
+docker compose run --rm --entrypoint broker claude call /sockets/reader/broker.sock list-inventory
+docker compose run --rm --entrypoint broker claude-operator call /sockets/operator/broker.sock list-inventory</code></pre>
+<p>Open the <a href="http://localhost:3000">operator dashboard</a> to
+review role access and recent audit events. Appearance follows your
+system setting by default. The Light and Dark choices persist in your
+browser. The dashboard is read-only and can filter events by role.</p>
+<p>The catalog call and operator inventory call return sample rows. The
+reader inventory call returns <code>operation not permitted</code> and
+exits nonzero. Run the harness with <code>ANTHROPIC_API_KEY</code> set
+in the host environment, or sign in interactively in Claude Code:</p>
+<pre class="sh"><code>docker compose run --rm claude</code></pre>
+<p>Ask Claude to call <code>broker_call</code> with operation
+<code>list-catalog</code>. To try a parameterized query, use operation
+<code>find-item</code> with body <code>{"sku":"A-100"}</code>. Run
+<code>docker compose run --rm claude-operator</code> to use the operator
+socket. Claude's model-provider authentication is separate from the
+credentials brokered for database calls.</p>
+<p>The demo uses an ephemeral Vault dev server, a known local Postgres
+bootstrap password, and plaintext service traffic on an internal Docker
+network. Only the read-only operator dashboard publishes a port, bound
+to host loopback by default. Both harness containers are on a separate
+network and each mounts only its own socket volume. Production
+deployment requires a persistent Vault server, narrowly scoped DB
+provisioning accounts, TLS to Vault and Postgres, and securely rotated
+AppRole SecretIDs.</p>
+<h3 id="inspect-audit-events">Inspect audit events</h3>
+<p>Both trails are enabled in the demo. The broker records role,
+operation, outcome, timestamps and Vault issue/read request ID in bbolt.
+The Vault file device records authentication, issuance, and revocation
+events with its default HMAC redaction. Match the broker's
+<code>VaultRequestID</code> with the Vault event's
+<code>request.id</code>.</p>
+<pre class="sh"><code>docker compose exec -T vault cat /vault/audit/events.jsonl
+docker compose stop broker
+docker compose run --rm --no-deps broker audit /state/audit.db
+docker compose start broker</code></pre>
+<p>Set <code>BROKER_AUDIT=false</code> or <code>VAULT_AUDIT=false</code>
+independently before <code>docker compose up -d --wait</code> to turn
+off the corresponding trail. Existing audit data persists in its volume.
+<code>docker compose down</code> stops and removes the containers while
+keeping the audit and database volumes.</p>
+<h2 id="build-and-configure">Build and configure</h2>
+<pre class="sh"><code>go build -o broker .</code></pre>
+<p>Go 1.26 and a Unix filesystem socket are required. <a
+href="../examples/github.json">The GitHub configuration</a> maps
+<code>github-user</code> to
+<code>GET https://api.github.com/user</code>. Store the upstream
+credential in the Vault KV v2 field <code>token</code> at
+<code>secret/github</code>, using your existing secret provisioning
+process. Provision a Vault AppRole with the <a
+href="../examples/github.hcl">example read policy</a>, a short service
+token lifetime, and the default policy disabled. Store the RoleID and
+SecretID in the two files specified by <code>VaultAppRole</code>. The
+broker logs in with AppRole, caches its service token in memory, and
+rereads the ID files before each new login. It does not accept a
+pre-issued Vault token. Set <code>VaultNamespace</code> if required, or
+<code>Mount</code> in <code>VaultAppRole</code> for a nondefault AppRole
+mount.</p>
+<p>Run <code>broker serve /absolute/path/to/config.json</code> under a
+dedicated daemon account. Create the socket and audit directories first.
+The daemon account needs write access to both directories and read
+access to the AppRole ID files. Give the agent account execute access to
+a broker-owned socket directory and set <code>SocketGroup</code> in the
+configuration to the numeric GID of a dedicated client group. The broker
+sets the socket to mode <code>0660</code> in that group. With
+<code>SocketGroup</code> omitted, the socket is owner-only. The daemon
+must be permitted to assign the configured group. Keep the
+configuration, audit database, AppRole ID files, daemon process, and
+executable under operator control. The agent must run as a different OS
+user in deployments where the agent can execute arbitrary code. To
+configure multiple roles in one daemon, replace the top-level socket
+settings with a <code>Roles</code> map. Each role specifies its
+<code>Socket</code>, optional <code>SocketGroup</code>, and
+<code>Operations</code> allowlist. Configure a separate
+<code>VaultAppRole</code> and least-privilege Vault policy for each
+role. A single-role broker can put that AppRole at the top level. Use
+distinct OS groups and give each agent access to only its assigned
+socket. The broker derives the role from the socket, so callers cannot
+select their role in the request. The <a
+href="../demo/broker.json">Compose policy</a> demonstrates the reader
+and operator roles.</p>
+<h3 id="approle-privileges-and-rotation">AppRole privileges and
+rotation</h3>
+<p>A broker service token should have only the KV reads or database role
+issuance paths that its socket role needs, plus targeted lease
+revocation paths for dynamic credentials. Omit the default policy and
+grant no provisioning, policy management, or broad lease management
+capabilities. <a href="../demo/bootstrap-vault.sh">The demo
+bootstrap</a> defines scoped reader and operator policies. Provision
+AppRoles and deliver their IDs outside the broker using a separate
+privileged workflow. Keep ID files accessible only to the daemon and the
+provisioning process. Use atomic file replacement when rotating
+SecretIDs. Configure a token lifetime of at least 45 seconds to cover
+the operation and lease cleanup. The demo uses five-minute service
+tokens and reusable SecretIDs that expire after 24 hours. In deployments
+with bounded SecretID use counts, replenish the SecretID before the
+broker next logs in.</p>
+<p>Set <code>DashboardAddress</code> to a numeric loopback address such
+as <code>127.0.0.1:3000</code> to enable the dashboard on a non-Compose
+install. Leave it unset to disable it. The dashboard shows role names,
+operation aliases, and broker audit metadata. Run an authenticated HTTPS
+reverse proxy in front of the loopback listener for remote operator
+access and configure <code>DashboardHost</code> for its external
+hostname.</p>
+<p>TLS verification uses the host trust store.
+<code>AllowLoopbackHTTP</code> enables plaintext only for numeric
+loopback addresses and is intended for local development.</p>
+<h2 id="call-through-mcp">Call through MCP</h2>
+<p>The executable and socket path below are local to the harness. MCP
+runs as the agent account and forwards requests to the socket.</p>
+<p><strong>Claude Code</strong></p>
+<pre class="sh"><code>claude mcp add --transport stdio credential-broker -- \
+  /opt/credential-broker/broker mcp /run/credential-broker/agent.sock</code></pre>
+<p><strong>Codex</strong></p>
+<pre class="toml"><code>[mcp_servers.credential_broker]
+command = &quot;/opt/credential-broker/broker&quot;
+args = [&quot;mcp&quot;, &quot;/run/credential-broker/agent.sock&quot;]</code></pre>
+<p>Call the MCP tool <code>broker_call</code> with
+<code>{"operation":"github-user"}</code>. Give the agent the aliases it
+is expected to use and the allowed request inputs.</p>
+<p><strong>OpenAI Agents SDK</strong></p>
+<pre class="python"><code>from agents import Agent, Runner
+from agents.mcp import MCPServerStdio
+
+async def run():
+    async with MCPServerStdio(
+        params={
+            &quot;command&quot;: &quot;/opt/credential-broker/broker&quot;,
+            &quot;args&quot;: [&quot;mcp&quot;, &quot;/run/credential-broker/agent.sock&quot;],
+        },
+        client_session_timeout_seconds=40,
+    ) as server:
+        agent = Agent(
+            name=&quot;GitHub assistant&quot;,
+            instructions=&quot;Use broker_call with operation github-user to read the profile.&quot;,
+            mcp_servers=[server],
+        )
+        return await Runner.run(agent, &quot;What is my GitHub login?&quot;)</code></pre>
+<p><strong>LangChain</strong></p>
+<p>Import <code>github_tool</code> from <a
+href="../examples/langchain_tool.py">the example adapter</a> and pass
+<code>github_tool("/run/credential-broker/agent.sock")</code> in the
+agent's tools list. It requires <code>httpx</code> and
+<code>langchain-core</code>. You can also connect an MCP-enabled
+LangChain client to the same stdio command. Each framework's
+model-provider authentication is configured independently from the
+upstream credentials managed here.</p>
+<h2 id="call-from-any-harness-with-shell-or-unix-socket-access">Call
+from any harness with shell or Unix socket access</h2>
+<pre class="sh"><code>/opt/credential-broker/broker call /run/credential-broker/agent.sock github-user
+
+curl --unix-socket /run/credential-broker/agent.sock \
+  http://broker/v1/call -H &#39;Content-Type: application/json&#39; \
+  -d &#39;{&quot;operation&quot;:&quot;github-user&quot;}&#39;</code></pre>
+<p>Non-GET operations can accept a JSON object in <code>body</code>. For
+HTTP operations, the upstream URL, HTTP method, authentication header,
+optional fixed query string, and output fields all come from
+configuration. Successful calls return
+<code>{"status":200,"data":{"login":"example"}}</code>. Failures return
+an <code>error</code> and, where available, the upstream
+<code>status</code>. The CLI exits nonzero on failure.</p>
+<h2 id="dynamic-postgresql-credentials">Dynamic PostgreSQL
+credentials</h2>
+<p>A PostgreSQL operation uses a Vault database secrets engine path such
+as <code>database/creds/catalog</code> in <code>VaultPath</code> and a
+<code>Postgres</code> block with a credential-free <code>DSN</code>,
+fixed <code>SQL</code>, optional ordered <code>Parameters</code>, and
+<code>MaxRows</code>. The agent supplies only the operation name and
+named string parameters. The broker binds those parameters to SQL
+placeholders and opens a dedicated connection with fresh leased
+credentials and runs a read-only transaction. Database fields are
+returned as strings or nulls.</p>
+<p>The broker closes the connection and asks Vault to revoke the lease
+after each call, including failed queries. If revocation fails, the
+caller receives a generic error and the audit outcome is
+<code>revoke_failed</code>. Configure a short Vault TTL and
+database-side password expiration so the credentials also expire after a
+broker crash or interrupted revocation. This demo uses 60-second Vault
+leases. Vault adds a five-second buffer to PostgreSQL
+<code>VALID UNTIL</code>. The broker does not persist the leased
+credentials or lease ID. The Vault runtime policy needs read access to
+the credentials path and update access to the matching
+<code>sys/leases/revoke/&lt;mount&gt;/creds/&lt;role&gt;/*</code>
+path.</p>
+<p>PostgreSQL TLS uses <code>sslmode=verify-full</code> with a trusted
+CA. Use <code>PGSSLROOTCERT</code> to specify a PostgreSQL CA file for
+the daemon. Keep <code>AllowInsecureDemo</code> disabled outside the
+isolated demo. PostgreSQL support covers fixed read-only operations. Add
+a separate connector to support other database engines or
+operations.</p>
+<h2 id="policy-and-state">Policy and state</h2>
+<ul>
+<li>The daemon accepts up to 32 calls in flight. It uses bounded HTTP
+requests, connection pooling, separate Vault and upstream clients, and
+no redirect following. Inbound headers and query parameters cannot be
+used to control upstream requests.</li>
+<li>Successful response bodies are exposed through configured top-level
+field names. An empty list returns only the status. A match for the
+literal credential within a selected field's name or nested decoded JSON
+blocks the response. Upstream headers and error bodies stay inside the
+broker.</li>
+<li>Configure only trusted upstream operations and narrowly scoped
+upstream credentials. An allowed field can contain nested data, and a
+cooperating upstream can transform or split a credential before
+returning it. Choose fields for which the upstream guarantees safe
+contents. Treat request bodies as agent-controlled input when reviewing
+which operations to expose.</li>
+<li>By default, the bbolt file retains the latest 10,000 recorded
+attempts with IDs, roles, operation names, timestamps, outcomes, and
+Vault request IDs where available. Set <code>DisableAudit</code> in the
+broker configuration to disable this trail. A pending entry can indicate
+an interrupted call. Stop the daemon and run
+<code>broker audit /absolute/path/to/audit.db</code> as the operator to
+read newline-delimited JSON. A failed response can follow a completed
+upstream side effect, so review mutation calls before retrying.</li>
+<li>Existing SDKs that require a provider-specific URL, arbitrary paths,
+native database access, or streaming responses need a protocol adapter
+or a broker tool wrapper.</li>
+</ul>
+<p>Run <code>go test -race ./...</code> to test concurrent calls, audit
+persistence, credential rotation, redirect rejection, and response
+filtering.</p>
+<h2 id="understand-the-trust-boundary">Understand the trust
+boundary</h2>
+<p>A call travels from the harness to its Unix socket, through the
+broker's role allowlist, and then to the configured upstream. A role
+comes from the socket that accepted the connection. Agents supply an
+operation alias and any allowed inputs. They cannot choose an upstream
+URL, forward arbitrary authentication headers, or select a Vault
+role.</p>
+<p>The broker reads its AppRole IDs from daemon-owned files and uses the
+resulting Vault session internally. An HTTP operation reads one
+configured KV v2 field. A PostgreSQL operation requests a new leased
+database identity, opens a dedicated read-only transaction with bound
+parameters, and closes the connection before revoking the lease. On
+PostgreSQL, both the Vault lease lifetime and database-side password
+expiration matter if the broker crashes before cleanup.</p>
+<p>The dashboard runs on a separate loopback HTTP listener and shows
+operation aliases, roles, and audit metadata. Keep this listener
+reachable only by operators. Agents should have access to their socket
+volume alone. The demo's ephemeral Vault, private plaintext service
+network, and known database bootstrap password are for local
+evaluation.</p>
+<h2 id="provision-a-production-approle">Provision a production
+AppRole</h2>
+<p>Run these commands using a Vault provisioning identity with
+permission to manage policies and AppRoles. Enable the
+<code>approle</code> mount once if it is absent. Use separate policy
+names and AppRoles for each socket role.</p>
+<pre class="sh"><code>vault policy write broker-github examples/github.hcl
+vault write auth/approle/role/broker-github \
+  token_policies=broker-github token_no_default_policy=true token_type=service \
+  token_ttl=5m token_max_ttl=5m secret_id_ttl=24h</code></pre>
+<p>Deliver the RoleID from
+<code>auth/approle/role/broker-github/role-id</code> and a newly issued
+SecretID from <code>auth/approle/role/broker-github/secret-id</code> to
+daemon-owned files through your secret provisioning system. Configure
+their absolute paths as <code>RoleIDFile</code> and
+<code>SecretIDFile</code>. The latter is a sensitive credential. Replace
+it atomically when rotating, and make the replacement available before
+the existing ID or its use count expires. The daemon does not need
+permission to read AppRole definitions, mint SecretIDs, manage mounts,
+or change policies.</p>
+<p>For PostgreSQL, configure a Vault database secrets engine connection
+using a database provisioning identity. Grant generated logins only the
+schema and table permissions needed by their operation. Give the broker
+policy read access to the specific issuance path and update access to
+the matching revocation path. For example:</p>
+<pre class="hcl"><code>path &quot;database/creds/catalog&quot; {
+  capabilities = [&quot;read&quot;]
+}
+
+path &quot;sys/leases/revoke/database/creds/catalog/*&quot; {
+  capabilities = [&quot;update&quot;]
+}</code></pre>
+<p>Use TLS verification on Vault and PostgreSQL, isolate broker and
+agent OS accounts, and keep audit state and AppRole files out of the
+harness. Expose a remote dashboard through an authenticated HTTPS
+reverse proxy. Enable Vault audit separately on the Vault cluster and
+route operator audit access through your existing controls.</p>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Symptom</th>
+<th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>operation not permitted</code></td>
+<td>The harness is using the expected socket and the operation appears
+in that role's allowlist. In the demo, only the operator can call
+<code>list-inventory</code>.</td>
+</tr>
+<tr class="even">
+<td><code>credential unavailable</code></td>
+<td>The daemon can reach Vault, its AppRole files are readable, and the
+active SecretID can log in. Confirm the role's scoped policy covers the
+KV or database issuance path.</td>
+</tr>
+<tr class="odd">
+<td><code>database operation failed</code></td>
+<td>Check the PostgreSQL endpoint, CA trust, database role grants, and
+the configured SQL and parameter names. The broker returns a generic
+error to protect credentials and connection details.</td>
+</tr>
+<tr class="even">
+<td><code>database lease cleanup failed</code></td>
+<td>Look for the <code>revoke_failed</code> audit outcome, inspect
+Vault's revoke event, and check the broker's targeted lease policy and
+Vault's database connectivity. Treat the lease as outstanding until
+revoked or expired.</td>
+</tr>
+<tr class="odd">
+<td>Dashboard unavailable</td>
+<td>Check that <code>DashboardAddress</code> is enabled and that the
+browser uses loopback or the configured <code>DashboardHost</code>. In
+Compose, check <code>docker compose ps</code> and
+<code>docker compose logs broker vault</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Use <code>docker compose down</code> to stop the local stack while
+retaining named volumes. With the stack running, verify the broker
+independently of your model provider using the CLI examples above. To
+check a source change, run <code>go test -race ./...</code> and
+<code>go vet ./...</code>.</p>
+</body>
+</html>
