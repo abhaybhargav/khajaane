@@ -60,7 +60,7 @@ docker compose run --rm --entrypoint broker claude call /sockets/reader/broker.s
 docker compose run --rm --entrypoint broker claude-operator call /sockets/operator/broker.sock list-inventory
 ```
 
-Open the [operator dashboard](http://localhost:3000) and sign in as `admin`. Compose generates a unique demo password on first boot. Read it from a trusted operator terminal with `docker compose exec -T broker cat /state/admin-password`. The demo keeps this password in the private state volume for retrieval. Appearance follows your system setting by default. The Light and Dark choices persist in your browser. The dashboard is read-only and can filter events by role.
+The Compose demo also starts the operator dashboard. Follow the [dashboard walkthrough](#use-the-operator-dashboard) to sign in and inspect these calls.
 
 The catalog call and operator inventory call return sample rows. The reader inventory call returns `operation not permitted` and exits nonzero. Run the harness with `ANTHROPIC_API_KEY` set in the host environment, or sign in interactively in Claude Code:
 
@@ -84,6 +84,30 @@ docker compose start broker
 ```
 
 Set `BROKER_AUDIT=false` or `VAULT_AUDIT=false` independently before `docker compose up -d --wait` to turn off the corresponding trail. Existing audit data persists in its volume. `docker compose down` stops and removes the containers while keeping the audit and database volumes.
+
+## Use the operator dashboard
+
+### Open the console and sign in
+
+- **Local Compose:** If Docker is running on the same machine as your browser, open [http://localhost:3000](http://localhost:3000).
+- **Codex Cloud:** Open the workspace's authenticated HTTP preview for port `3000` while signed in to Codex. The Cloud machine's loopback address is local to that machine. For a new Compose preview, set `DashboardAuth.Origin` in `demo/broker.json` to the exact HTTPS preview origin without a trailing slash. Run `DASHBOARD_BIND=0.0.0.0 docker compose up -d --build --wait broker` on the Cloud machine to rebuild the broker and publish port `3000` there. Keep the demo behind the authenticated preview.
+- **Your own deployment:** Open the HTTPS URL configured as `DashboardAuth.Origin`. The reverse proxy must preserve the original Host header.
+
+In Compose, sign in as `admin`. The broker generates a unique password on first boot and stores it in the private state volume. Run this from a trusted terminal on the machine running Compose:
+
+```sh
+docker compose exec -T broker cat /state/admin-password
+```
+
+If your deployment has OIDC configured, choose **Continue with SSO** and sign in with an approved identity. See [authentication setup](#authenticate-to-the-dashboard-and-http-api) for local admin provisioning and SSO configuration.
+
+### Review roles and recent calls
+
+1. In **Overview**, check the role and operation counts and whether broker audit recording is enabled. Choose **Refresh data** after running new calls.
+2. In **Role access**, review the operation aliases available to each role. In the demo, both roles can call `list-catalog` and `find-item`. The `operator` role can also call `list-inventory`. Agents get their permissions from the Unix socket assigned to them.
+3. In **Audit trail**, select a **Role** to filter the latest 100 broker events. Each row shows the time, role, operation, outcome, and Vault request ID if one was recorded. Match that ID to `request.id` in Vault's audit log. A call denied by the broker may have no Vault request ID.
+
+The console is read-only. Edit the broker configuration to change policies. Use **Appearance** to select System, Light, or Dark, and choose **Sign out** to end your session.
 
 ## Build and configure
 

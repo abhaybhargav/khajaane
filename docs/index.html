@@ -60,6 +60,7 @@
           <h2>On this page</h2>
           <ul>
           <li><a href="#run-the-compose-demo" id="toc-run-the-compose-demo">Run the Compose demo</a></li>
+          <li><a href="#use-the-operator-dashboard" id="toc-use-the-operator-dashboard">Use the operator dashboard</a></li>
           <li><a href="#install-the-agent-skills-and-cli" id="toc-install-the-agent-skills-and-cli">Install the agent skills and CLI</a></li>
           <li><a href="#maintainer-releases" id="toc-maintainer-releases">Maintainer releases</a></li>
           <li><a href="#build-and-configure" id="toc-build-and-configure">Build and configure</a></li>
@@ -87,7 +88,7 @@ docker compose up -d --wait</code></pre>
         <pre class="sh"><code>docker compose run --rm --entrypoint broker claude call /sockets/reader/broker.sock list-catalog
 docker compose run --rm --entrypoint broker claude call /sockets/reader/broker.sock list-inventory
 docker compose run --rm --entrypoint broker claude-operator call /sockets/operator/broker.sock list-inventory</code></pre>
-        <p>Open the <a href="http://localhost:3000">operator dashboard</a> and sign in as <code>admin</code>. Compose generates a unique demo password on first boot. Read it from a trusted operator terminal with <code>docker compose exec -T broker cat /state/admin-password</code>. The demo keeps this password in the private state volume for retrieval. Appearance follows your system setting by default. The Light and Dark choices persist in your browser. The dashboard is read-only and can filter events by role.</p>
+        <p>The Compose demo also starts the operator dashboard. Follow the <a href="#use-the-operator-dashboard">dashboard walkthrough</a> to sign in and inspect these calls.</p>
         <p>The catalog call and operator inventory call return sample rows. The reader inventory call returns <code>operation not permitted</code> and exits nonzero. Run the harness with <code>ANTHROPIC_API_KEY</code> set in the host environment, or sign in interactively in Claude Code:</p>
         <pre class="sh"><code>docker compose run --rm claude</code></pre>
         <p>Ask Claude to call <code>broker_call</code> with operation <code>list-catalog</code>. To try a parameterized query, use operation <code>find-item</code> with body <code>{"sku":"A-100"}</code>. Run <code>docker compose run --rm claude-operator</code> to use the operator socket. Claude's model-provider authentication is separate from the credentials brokered for database calls.</p>
@@ -100,6 +101,29 @@ docker compose stop broker
 docker compose run --rm --no-deps broker audit /state/audit.db
 docker compose start broker</code></pre>
         <p>Set <code>BROKER_AUDIT=false</code> or <code>VAULT_AUDIT=false</code> independently before <code>docker compose up -d --wait</code> to turn off the corresponding trail. Existing audit data persists in its volume. <code>docker compose down</code> stops and removes the containers while keeping the audit and database volumes.</p>
+        </section>
+        </section>
+        <section id="use-the-operator-dashboard" class="level2">
+        <h2>Use the operator dashboard</h2>
+        <section id="open-the-console-and-sign-in" class="level3">
+        <h3>Open the console and sign in</h3>
+        <ul>
+        <li><strong>Local Compose:</strong> If Docker is running on the same machine as your browser, open <a href="http://localhost:3000">http://localhost:3000</a>.</li>
+        <li><strong>Codex Cloud:</strong> Open the workspace's authenticated HTTP preview for port <code>3000</code> while signed in to Codex. The Cloud machine's loopback address is local to that machine. For a new Compose preview, set <code>DashboardAuth.Origin</code> in <code>demo/broker.json</code> to the exact HTTPS preview origin without a trailing slash. Run <code>DASHBOARD_BIND=0.0.0.0 docker compose up -d --build --wait broker</code> on the Cloud machine to rebuild the broker and publish port <code>3000</code> there. Keep the demo behind the authenticated preview.</li>
+        <li><strong>Your own deployment:</strong> Open the HTTPS URL configured as <code>DashboardAuth.Origin</code>. The reverse proxy must preserve the original Host header.</li>
+        </ul>
+        <p>In Compose, sign in as <code>admin</code>. The broker generates a unique password on first boot and stores it in the private state volume. Run this from a trusted terminal on the machine running Compose:</p>
+        <pre class="sh"><code>docker compose exec -T broker cat /state/admin-password</code></pre>
+        <p>If your deployment has OIDC configured, choose <strong>Continue with SSO</strong> and sign in with an approved identity. See <a href="#authenticate-to-the-dashboard-and-http-api">authentication setup</a> for local admin provisioning and SSO configuration.</p>
+        </section>
+        <section id="review-roles-and-recent-calls" class="level3">
+        <h3>Review roles and recent calls</h3>
+        <ol type="1">
+        <li>In <strong>Overview</strong>, check the role and operation counts and whether broker audit recording is enabled. Choose <strong>Refresh data</strong> after running new calls.</li>
+        <li>In <strong>Role access</strong>, review the operation aliases available to each role. In the demo, both roles can call <code>list-catalog</code> and <code>find-item</code>. The <code>operator</code> role can also call <code>list-inventory</code>. Agents get their permissions from the Unix socket assigned to them.</li>
+        <li>In <strong>Audit trail</strong>, select a <strong>Role</strong> to filter the latest 100 broker events. Each row shows the time, role, operation, outcome, and Vault request ID if one was recorded. Match that ID to <code>request.id</code> in Vault's audit log. A call denied by the broker may have no Vault request ID.</li>
+        </ol>
+        <p>The console is read-only. Edit the broker configuration to change policies. Use <strong>Appearance</strong> to select System, Light, or Dark, and choose <strong>Sign out</strong> to end your session.</p>
         </section>
         </section>
         <section id="install-the-agent-skills-and-cli" class="level2">
