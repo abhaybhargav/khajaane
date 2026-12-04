@@ -58,5 +58,10 @@
       }
     }
   },
-  "DashboardAddress": "0.0.0.0:3000"
+  "DashboardAddress": "0.0.0.0:3000",
+  "DashboardAuth": {
+    "Origin": "http://localhost:3000",
+    "AdminUsername": "admin",
+    "AdminPasswordHashFile": "/state/admin-password.hash"
+  }
 }

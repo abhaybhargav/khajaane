@@ -81,6 +81,7 @@ async function refresh() {
   button.disabled = true;
   try {
     const response = await fetch("/api/overview", {cache:"no-store"});
+    if (response.status === 401) { location.assign("/login"); return; }
     if (!response.ok) throw new Error("Overview unavailable");
     render(await response.json());
     el("error").hidden = true;

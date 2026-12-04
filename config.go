@@ -28,7 +28,7 @@ type config struct {
 	VaultAddress      string
 	VaultAppRole      *appRoleConfig
 	DashboardAddress  string
-	DashboardHost     string
+	DashboardAuth     *dashboardAuthConfig
 	VaultNamespace    string
 	AllowLoopbackHTTP bool
 	Operations        map[string]operation
@@ -132,12 +132,6 @@ func loadConfig(path string) (config, error) {
 		c.Roles[name] = role
 	}
 	if c.DashboardAddress != "" {
-		if c.AllowInsecureDemo && os.Getenv("DASHBOARD_HOST") != "" {
-			c.DashboardHost = os.Getenv("DASHBOARD_HOST")
-		}
-		if c.DashboardHost != "" && !dashboardHostname.MatchString(c.DashboardHost) {
-			return c, errors.New("dashboard host must be a hostname without a port")
-		}
 		host, port, err := net.SplitHostPort(c.DashboardAddress)
 		ip := net.ParseIP(host)
 		if err != nil || port == "" || (!c.AllowInsecureDemo && (ip == nil || !ip.IsLoopback())) {

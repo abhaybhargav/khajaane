@@ -20,7 +20,7 @@ cp -R /tmp/khajaane-skills/skills/khajaane .agents/skills/
 Download the platform archive and checksum list from [GitHub Releases](https://github.com/abhaybhargav/khajaane/releases/latest). Archive names use `linux` or `darwin` with `amd64` for x86-64 and `arm64` for ARM64. Verify the archive before extracting it. For example, on Linux x86-64, set the version to match the archive you downloaded:
 
 ```sh
-version=0.1.1
+version=0.2.0
 archive="khajaane_${version}_linux_amd64.tar.gz"
 awk -v archive="$archive" '$2 == archive' SHA256SUMS | sha256sum -c -
 tar -xzf "$archive"
@@ -60,7 +60,7 @@ docker compose run --rm --entrypoint broker claude call /sockets/reader/broker.s
 docker compose run --rm --entrypoint broker claude-operator call /sockets/operator/broker.sock list-inventory
 ```
 
-Open the [operator dashboard](http://localhost:3000) to review role access and recent audit events. Appearance follows your system setting by default. The Light and Dark choices persist in your browser. The dashboard is read-only and can filter events by role.
+Open the [operator dashboard](http://localhost:3000) and sign in as `admin`. Compose generates a unique demo password on first boot. Read it from a trusted operator terminal with `docker compose exec -T broker cat /state/admin-password`. The demo keeps this password in the private state volume for retrieval. Appearance follows your system setting by default. The Light and Dark choices persist in your browser. The dashboard is read-only and can filter events by role.
 
 The catalog call and operator inventory call return sample rows. The reader inventory call returns `operation not permitted` and exits nonzero. Run the harness with `ANTHROPIC_API_KEY` set in the host environment, or sign in interactively in Claude Code:
 
@@ -99,9 +99,61 @@ Run `broker serve /absolute/path/to/config.json` under a dedicated daemon accoun
 
 A broker service token should have only the KV reads or database role issuance paths that its socket role needs, plus targeted lease revocation paths for dynamic credentials. Omit the default policy and grant no provisioning, policy management, or broad lease management capabilities. [The demo bootstrap](demo/bootstrap-vault.sh) defines scoped reader and operator policies. Provision AppRoles and deliver their IDs outside the broker using a separate privileged workflow. Keep ID files accessible only to the daemon and the provisioning process. Use atomic file replacement when rotating SecretIDs. Configure a token lifetime of at least 45 seconds to cover the operation and lease cleanup. The demo uses five-minute service tokens and reusable SecretIDs that expire after 24 hours. In deployments with bounded SecretID use counts, replenish the SecretID before the broker next logs in.
 
-Set `DashboardAddress` to a numeric loopback address such as `127.0.0.1:3000` to enable the dashboard on a non-Compose install. Leave it unset to disable it. The dashboard shows role names, operation aliases, and broker audit metadata. Run an authenticated HTTPS reverse proxy in front of the loopback listener for remote operator access and configure `DashboardHost` for its external hostname.
+Set `DashboardAddress` and `DashboardAuth` to enable the operator console. Leave `DashboardAddress` unset to disable it. The dashboard shows role names, operation aliases, and broker audit metadata. The dashboard and its HTTP API use the same session.
 
 TLS verification uses the host trust store. `AllowLoopbackHTTP` enables plaintext only for numeric loopback addresses and is intended for local development.
+
+## Authenticate to the dashboard and HTTP API
+
+Khajaane supports one local super-admin account and optional OIDC single sign-on. Both methods grant operator access to the current read-only dashboard and audit API. Agent access stays on role-scoped Unix sockets and uses neither dashboard login method.
+
+### Bootstrap the local super admin
+
+Choose a strong password between 12 and 72 bytes. Pass it on stdin to `khajaane password-hash`, and store the resulting bcrypt hash in a daemon-readable file. In Bash, for example:
+
+```sh
+umask 077
+read -rsp 'Dashboard admin password: ' password
+printf '\n'
+printf '%s' "$password" | khajaane password-hash > admin-password.hash
+unset password
+```
+
+Move the hash into place with your deployment tool. Give the broker account read access, and keep the file outside agent mounts. Configure the following fields in the broker JSON:
+
+```json
+{
+  "DashboardAddress": "127.0.0.1:3000",
+  "DashboardAuth": {
+    "Origin": "https://khajaane.example.com",
+    "AdminUsername": "admin",
+    "AdminPasswordHashFile": "/etc/khajaane/secrets/admin-password.hash"
+  }
+}
+```
+
+Use the browser-facing origin with no trailing slash. For local HTTP, use the exact loopback URL, such as `http://localhost:3000`. For a remote console, terminate TLS at a reverse proxy and preserve the original Host header. Existing configurations that enabled a dashboard must add `DashboardAuth` before starting the new version. `Origin` replaces the old `DashboardHost` setting.
+
+To rotate the local password, generate a new hash, replace the hash file atomically, and restart the broker. The broker reads the hash on startup. Restarting also clears active sessions. The Compose-only plaintext demo password can be removed from the private state volume after retrieval. A fresh production deployment needs only the hash file.
+
+### Enable OIDC single sign-on
+
+Register a confidential web client with your identity provider. Enable Authorization Code flow with PKCE S256 and set its callback URL to `https://khajaane.example.com/auth/oidc/callback`. Store the client secret in a daemon-readable file. Add an `OIDC` object inside `DashboardAuth`:
+
+```json
+"OIDC": {
+  "Issuer": "https://identity.example.com/realms/engineering",
+  "ClientID": "khajaane",
+  "ClientSecretFile": "/etc/khajaane/secrets/oidc-client-secret",
+  "AllowedSubjects": ["operator-subject-id"]
+}
+```
+
+Use the provider's exact issuer URL and each approved user's immutable `sub` claim for this client. Email addresses are not used for authorization. The operator signs in using **Continue with SSO**. Khajaane checks the ID token and the allowlist before creating a local session. The local admin remains available during IdP outages. Restart the broker after changing the allowlist or client secret to apply the change and invalidate active sessions.
+
+### Call the dashboard API
+
+`GET /api/overview` requires the same session cookie as the web console and returns HTTP `401` without a valid session. Browser callers can use same-origin requests after either sign-in method. Scripted callers can sign in as the local admin with `POST /auth/login` using a URL-encoded `username` and `password`, the exact configured `Origin` header, and a private cookie jar. Send the resulting cookie with subsequent requests. Keep it out of logs and agent contexts. It grants operator access until logout, expiry after eight hours, or broker restart. Khajaane sign-out ends its own session while the identity provider retains its session.
 
 ## Call through MCP
 
@@ -213,7 +265,7 @@ path "sys/leases/revoke/database/creds/catalog/*" {
 }
 ```
 
-Use TLS verification on Vault and PostgreSQL, isolate broker and agent OS accounts, and keep audit state and AppRole files out of the harness. Expose a remote dashboard through an authenticated HTTPS reverse proxy. Enable Vault audit separately on the Vault cluster and route operator audit access through your existing controls.
+Use TLS verification on Vault and PostgreSQL, isolate broker and agent OS accounts, and keep audit state and AppRole files out of the harness. Expose a remote dashboard through an HTTPS reverse proxy and preserve the original Host header. Enable Vault audit separately on the Vault cluster and route operator audit access through your existing controls.
 
 ## Troubleshooting
 
@@ -223,6 +275,6 @@ Use TLS verification on Vault and PostgreSQL, isolate broker and agent OS accoun
 | `credential unavailable` | The daemon can reach Vault, its AppRole files are readable, and the active SecretID can log in. Confirm the role's scoped policy covers the KV or database issuance path. |
 | `database operation failed` | Check the PostgreSQL endpoint, CA trust, database role grants, and the configured SQL and parameter names. The broker returns a generic error to protect credentials and connection details. |
 | `database lease cleanup failed` | Look for the `revoke_failed` audit outcome, inspect Vault's revoke event, and check the broker's targeted lease policy and Vault's database connectivity. Treat the lease as outstanding until revoked or expired. |
-| Dashboard unavailable | Check that `DashboardAddress` is enabled and that the browser uses loopback or the configured `DashboardHost`. In Compose, check `docker compose ps` and `docker compose logs broker vault`. |
+| Dashboard unavailable | Check that `DashboardAddress` is enabled and that the browser uses the exact configured `DashboardAuth.Origin`. In Compose, check `docker compose ps` and `docker compose logs broker vault`. |
 
 Use `docker compose down` to stop the local stack while retaining named volumes. With the stack running, verify the broker independently of your model provider using the CLI examples above. To check a source change, run `go test -race ./...` and `go vet ./...`.

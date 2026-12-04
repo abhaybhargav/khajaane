@@ -4,9 +4,7 @@ import (
 	"embed"
 	"encoding/json"
 	"io/fs"
-	"net"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -15,8 +13,6 @@ import (
 
 //go:embed web/*
 var dashboardFiles embed.FS
-
-var dashboardHostname = regexp.MustCompile(`^[a-zA-Z0-9.-]+$`)
 
 type dashboardRole struct {
 	Name       string   `json:"name"`
@@ -33,13 +29,22 @@ type dashboardSnapshot struct {
 	AuditEnabled bool                 `json:"auditEnabled"`
 }
 
-func (b *broker) dashboard() http.Handler {
+func (b *broker) dashboard(auth *dashboardAuth) http.Handler {
 	files, _ := fs.Sub(dashboardFiles, "web")
 	mux := http.NewServeMux()
-	for _, path := range []string{"/{$}", "/dashboard.css", "/dashboard.js"} {
-		mux.Handle("GET "+path, http.FileServerFS(files))
+	static := http.FileServerFS(files)
+	for _, path := range []string{"/dashboard.css", "/dashboard.js"} {
+		mux.Handle("GET "+path, static)
 	}
-	mux.HandleFunc("GET /api/overview", func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("GET /{$}", auth.require(static, false))
+	mux.HandleFunc("GET /login", auth.loginPage)
+	mux.HandleFunc("POST /auth/login", auth.sameOrigin(auth.localLogin))
+	mux.HandleFunc("POST /auth/logout", auth.sameOrigin(auth.logout))
+	if auth.oidc != nil {
+		mux.HandleFunc("GET /auth/oidc/start", auth.oidcStart)
+		mux.HandleFunc("GET /auth/oidc/callback", auth.oidcCallback)
+	}
+	mux.Handle("GET /api/overview", auth.require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		snapshot, err := b.snapshot()
 		if err != nil {
 			http.Error(w, "Audit state unavailable", http.StatusServiceUnavailable)
@@ -47,20 +52,14 @@ func (b *broker) dashboard() http.Handler {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(snapshot)
-	})
+	}), true))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		host := r.Host
-		if name, _, err := net.SplitHostPort(host); err == nil {
-			host = name
-		}
-		ip := net.ParseIP(strings.Trim(host, "[]"))
-		if !strings.EqualFold(host, "localhost") && (ip == nil || !ip.IsLoopback()) &&
-			(b.config.DashboardHost == "" || !strings.EqualFold(host, b.config.DashboardHost)) {
+		w.Header().Set("Referrer-Policy", "same-origin")
+		if !strings.EqualFold(r.Host, auth.origin.Host) {
 			http.Error(w, "Unrecognized dashboard host", http.StatusForbidden)
 			return
 		}

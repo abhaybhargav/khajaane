@@ -2,10 +2,15 @@ package main
 
 import (
 	"encoding/json"
+	"golang.org/x/crypto/bcrypt"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	bolt "go.etcd.io/bbolt"
 )
@@ -31,7 +36,8 @@ func TestDashboardReadOnlyMetadata(t *testing.T) {
 			VaultAppRole: &appRoleConfig{SecretIDFile: "/private-secret-marker"}}},
 		Operations: map[string]operation{"list-catalog": {VaultPath: "private-vault-path", Postgres: &postgresOperation{SQL: "private-sql"}}},
 	}}
-	handler := b.dashboard()
+	handler := b.dashboard(testDashboardAuth(t, "http://localhost"))
+	session := loginDashboard(t, handler)
 	for _, tc := range []struct {
 		method, url string
 		status      int
@@ -42,7 +48,9 @@ func TestDashboardReadOnlyMetadata(t *testing.T) {
 		{"POST", "http://localhost/v1/call", 404},
 	} {
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(tc.method, tc.url, nil))
+		req := httptest.NewRequest(tc.method, tc.url, nil)
+		req.AddCookie(session)
+		handler.ServeHTTP(w, req)
 		if w.Code != tc.status {
 			t.Fatalf("%s %s returned %d", tc.method, tc.url, w.Code)
 		}
@@ -58,4 +66,69 @@ func TestDashboardReadOnlyMetadata(t *testing.T) {
 			t.Fatal("dashboard returned incorrect metadata")
 		}
 	}
+}
+
+const testAdminPassword = "a-unique-demo-password"
+
+func testDashboardAuth(t *testing.T, origin string) *dashboardAuth {
+	t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte(testAdminPassword), 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "admin.hash")
+	if err := os.WriteFile(file, hash, 0600); err != nil {
+		t.Fatal(err)
+	}
+	auth, err := newDashboardAuth(&dashboardAuthConfig{Origin: origin, AdminUsername: "admin", AdminPasswordHashFile: file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return auth
+}
+
+func loginDashboard(t *testing.T, handler http.Handler) *http.Cookie {
+	t.Helper()
+	values := url.Values{"username": {"admin"}, "password": {testAdminPassword}}
+	req := httptest.NewRequest("POST", "http://localhost/auth/login", strings.NewReader(values.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "http://localhost")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	cookies := w.Result().Cookies()
+	if w.Code != 303 || len(cookies) != 1 || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteLaxMode {
+		t.Fatalf("unexpected login response status %d", w.Code)
+	}
+	return cookies[0]
+}
+
+func TestDashboardSessionBoundary(t *testing.T) {
+	b := &broker{}
+	auth := testDashboardAuth(t, "http://localhost")
+	handler := b.dashboard(auth)
+	check := func(method, path, origin string, session *http.Cookie, want int) {
+		t.Helper()
+		req := httptest.NewRequest(method, "http://localhost"+path, nil)
+		req.Header.Set("Origin", origin)
+		if session != nil {
+			req.AddCookie(session)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s %s: got %d, want %d", method, path, w.Code, want)
+		}
+	}
+	check("GET", "/", "", nil, 303)
+	check("GET", "/api/overview", "", nil, 401)
+	check("GET", "/login", "", nil, 200)
+	check("POST", "/auth/login", "https://untrusted.example", nil, 403)
+	cookie := loginDashboard(t, handler)
+	check("GET", "/api/overview", "", cookie, 200)
+	check("POST", "/auth/logout", "https://untrusted.example", cookie, 403)
+	check("POST", "/auth/logout", "http://localhost", cookie, 303)
+	check("GET", "/api/overview", "", cookie, 401)
+	cookie = loginDashboard(t, handler)
+	auth.sessions[cookie.Value] = time.Now().Add(-time.Second)
+	check("GET", "/api/overview", "", cookie, 401)
 }

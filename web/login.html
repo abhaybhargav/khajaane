@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Khajaane</title>
+<link rel="stylesheet" href="/dashboard.css">
+</head>
+<body class="login-page">
+<main class="panel login-panel">
+  <div class="brand"><span class="mark" aria-hidden="true">◆</span> Khajaane</div>
+  <h1>Sign in</h1>
+  <p>Access the operator console and audit trail.</p>
+  {{if .Message}}<p class="error" role="alert">{{.Message}}</p>{{end}}
+  {{if .SSO}}<a class="sso-button" href="/auth/oidc/start">Continue with SSO</a>{{end}}
+  <form method="post" action="/auth/login">
+    <label>Username <input name="username" autocomplete="username" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit">Sign in as local admin</button>
+  </form>
+</main>
+</body>
+</html>

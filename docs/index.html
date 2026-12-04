@@ -63,6 +63,7 @@
           <li><a href="#install-the-agent-skills-and-cli" id="toc-install-the-agent-skills-and-cli">Install the agent skills and CLI</a></li>
           <li><a href="#maintainer-releases" id="toc-maintainer-releases">Maintainer releases</a></li>
           <li><a href="#build-and-configure" id="toc-build-and-configure">Build and configure</a></li>
+          <li><a href="#authenticate-to-the-dashboard-and-http-api" id="toc-authenticate-to-the-dashboard-and-http-api">Authenticate to the dashboard and HTTP API</a></li>
           <li><a href="#call-through-mcp" id="toc-call-through-mcp">Call through MCP</a></li>
           <li><a href="#call-from-any-harness-with-shell-or-unix-socket-access" id="toc-call-from-any-harness-with-shell-or-unix-socket-access">Call from any harness with shell or Unix socket access</a></li>
           <li><a href="#dynamic-postgresql-credentials" id="toc-dynamic-postgresql-credentials">Dynamic PostgreSQL credentials</a></li>
@@ -86,7 +87,7 @@ docker compose up -d --wait</code></pre>
         <pre class="sh"><code>docker compose run --rm --entrypoint broker claude call /sockets/reader/broker.sock list-catalog
 docker compose run --rm --entrypoint broker claude call /sockets/reader/broker.sock list-inventory
 docker compose run --rm --entrypoint broker claude-operator call /sockets/operator/broker.sock list-inventory</code></pre>
-        <p>Open the <a href="http://localhost:3000">operator dashboard</a> to review role access and recent audit events. Appearance follows your system setting by default. The Light and Dark choices persist in your browser. The dashboard is read-only and can filter events by role.</p>
+        <p>Open the <a href="http://localhost:3000">operator dashboard</a> and sign in as <code>admin</code>. Compose generates a unique demo password on first boot. Read it from a trusted operator terminal with <code>docker compose exec -T broker cat /state/admin-password</code>. The demo keeps this password in the private state volume for retrieval. Appearance follows your system setting by default. The Light and Dark choices persist in your browser. The dashboard is read-only and can filter events by role.</p>
         <p>The catalog call and operator inventory call return sample rows. The reader inventory call returns <code>operation not permitted</code> and exits nonzero. Run the harness with <code>ANTHROPIC_API_KEY</code> set in the host environment, or sign in interactively in Claude Code:</p>
         <pre class="sh"><code>docker compose run --rm claude</code></pre>
         <p>Ask Claude to call <code>broker_call</code> with operation <code>list-catalog</code>. To try a parameterized query, use operation <code>find-item</code> with body <code>{"sku":"A-100"}</code>. Run <code>docker compose run --rm claude-operator</code> to use the operator socket. Claude's model-provider authentication is separate from the credentials brokered for database calls.</p>
@@ -110,7 +111,7 @@ mkdir -p .agents/skills                 # Use .claude/skills for Claude Code
 cp -R /tmp/khajaane-skills/skills/khajaane .agents/skills/
 # Add khajaane-operator only to an operator&#39;s harness.</code></pre>
         <p>Download the platform archive and checksum list from <a href="https://github.com/abhaybhargav/khajaane/releases/latest">GitHub Releases</a>. Archive names use <code>linux</code> or <code>darwin</code> with <code>amd64</code> for x86-64 and <code>arm64</code> for ARM64. Verify the archive before extracting it. For example, on Linux x86-64, set the version to match the archive you downloaded:</p>
-        <pre class="sh"><code>version=0.1.1
+        <pre class="sh"><code>version=0.2.0
 archive=&quot;khajaane_${version}_linux_amd64.tar.gz&quot;
 awk -v archive=&quot;$archive&quot; &#39;$2 == archive&#39; SHA256SUMS | sha256sum -c -
 tar -xzf &quot;$archive&quot;
@@ -135,8 +136,47 @@ printf &#39;%s&#39; &#39;{&quot;sku&quot;:&quot;A-100&quot;}&#39; | khajaane cal
         <section id="approle-privileges-and-rotation" class="level3">
         <h3>AppRole privileges and rotation</h3>
         <p>A broker service token should have only the KV reads or database role issuance paths that its socket role needs, plus targeted lease revocation paths for dynamic credentials. Omit the default policy and grant no provisioning, policy management, or broad lease management capabilities. <a href="https://github.com/abhaybhargav/khajaane/blob/main/demo/bootstrap-vault.sh">The demo bootstrap</a> defines scoped reader and operator policies. Provision AppRoles and deliver their IDs outside the broker using a separate privileged workflow. Keep ID files accessible only to the daemon and the provisioning process. Use atomic file replacement when rotating SecretIDs. Configure a token lifetime of at least 45 seconds to cover the operation and lease cleanup. The demo uses five-minute service tokens and reusable SecretIDs that expire after 24 hours. In deployments with bounded SecretID use counts, replenish the SecretID before the broker next logs in.</p>
-        <p>Set <code>DashboardAddress</code> to a numeric loopback address such as <code>127.0.0.1:3000</code> to enable the dashboard on a non-Compose install. Leave it unset to disable it. The dashboard shows role names, operation aliases, and broker audit metadata. Run an authenticated HTTPS reverse proxy in front of the loopback listener for remote operator access and configure <code>DashboardHost</code> for its external hostname.</p>
+        <p>Set <code>DashboardAddress</code> and <code>DashboardAuth</code> to enable the operator console. Leave <code>DashboardAddress</code> unset to disable it. The dashboard shows role names, operation aliases, and broker audit metadata. The dashboard and its HTTP API use the same session.</p>
         <p>TLS verification uses the host trust store. <code>AllowLoopbackHTTP</code> enables plaintext only for numeric loopback addresses and is intended for local development.</p>
+        </section>
+        </section>
+        <section id="authenticate-to-the-dashboard-and-http-api" class="level2">
+        <h2>Authenticate to the dashboard and HTTP API</h2>
+        <p>Khajaane supports one local super-admin account and optional OIDC single sign-on. Both methods grant operator access to the current read-only dashboard and audit API. Agent access stays on role-scoped Unix sockets and uses neither dashboard login method.</p>
+        <section id="bootstrap-the-local-super-admin" class="level3">
+        <h3>Bootstrap the local super admin</h3>
+        <p>Choose a strong password between 12 and 72 bytes. Pass it on stdin to <code>khajaane password-hash</code>, and store the resulting bcrypt hash in a daemon-readable file. In Bash, for example:</p>
+        <pre class="sh"><code>umask 077
+read -rsp &#39;Dashboard admin password: &#39; password
+printf &#39;\n&#39;
+printf &#39;%s&#39; &quot;$password&quot; | khajaane password-hash &gt; admin-password.hash
+unset password</code></pre>
+        <p>Move the hash into place with your deployment tool. Give the broker account read access, and keep the file outside agent mounts. Configure the following fields in the broker JSON:</p>
+        <pre class="json"><code>{
+  &quot;DashboardAddress&quot;: &quot;127.0.0.1:3000&quot;,
+  &quot;DashboardAuth&quot;: {
+    &quot;Origin&quot;: &quot;https://khajaane.example.com&quot;,
+    &quot;AdminUsername&quot;: &quot;admin&quot;,
+    &quot;AdminPasswordHashFile&quot;: &quot;/etc/khajaane/secrets/admin-password.hash&quot;
+  }
+}</code></pre>
+        <p>Use the browser-facing origin with no trailing slash. For local HTTP, use the exact loopback URL, such as <code>http://localhost:3000</code>. For a remote console, terminate TLS at a reverse proxy and preserve the original Host header. Existing configurations that enabled a dashboard must add <code>DashboardAuth</code> before starting the new version. <code>Origin</code> replaces the old <code>DashboardHost</code> setting.</p>
+        <p>To rotate the local password, generate a new hash, replace the hash file atomically, and restart the broker. The broker reads the hash on startup. Restarting also clears active sessions. The Compose-only plaintext demo password can be removed from the private state volume after retrieval. A fresh production deployment needs only the hash file.</p>
+        </section>
+        <section id="enable-oidc-single-sign-on" class="level3">
+        <h3>Enable OIDC single sign-on</h3>
+        <p>Register a confidential web client with your identity provider. Enable Authorization Code flow with PKCE S256 and set its callback URL to <code>https://khajaane.example.com/auth/oidc/callback</code>. Store the client secret in a daemon-readable file. Add an <code>OIDC</code> object inside <code>DashboardAuth</code>:</p>
+        <pre class="json"><code>&quot;OIDC&quot;: {
+  &quot;Issuer&quot;: &quot;https://identity.example.com/realms/engineering&quot;,
+  &quot;ClientID&quot;: &quot;khajaane&quot;,
+  &quot;ClientSecretFile&quot;: &quot;/etc/khajaane/secrets/oidc-client-secret&quot;,
+  &quot;AllowedSubjects&quot;: [&quot;operator-subject-id&quot;]
+}</code></pre>
+        <p>Use the provider's exact issuer URL and each approved user's immutable <code>sub</code> claim for this client. Email addresses are not used for authorization. The operator signs in using <strong>Continue with SSO</strong>. Khajaane checks the ID token and the allowlist before creating a local session. The local admin remains available during IdP outages. Restart the broker after changing the allowlist or client secret to apply the change and invalidate active sessions.</p>
+        </section>
+        <section id="call-the-dashboard-api" class="level3">
+        <h3>Call the dashboard API</h3>
+        <p><code>GET /api/overview</code> requires the same session cookie as the web console and returns HTTP <code>401</code> without a valid session. Browser callers can use same-origin requests after either sign-in method. Scripted callers can sign in as the local admin with <code>POST /auth/login</code> using a URL-encoded <code>username</code> and <code>password</code>, the exact configured <code>Origin</code> header, and a private cookie jar. Send the resulting cookie with subsequent requests. Keep it out of logs and agent contexts. It grants operator access until logout, expiry after eight hours, or broker restart. Khajaane sign-out ends its own session while the identity provider retains its session.</p>
         </section>
         </section>
         <section id="call-through-mcp" class="level2">
@@ -229,7 +269,7 @@ vault write auth/approle/role/broker-github \
 path &quot;sys/leases/revoke/database/creds/catalog/*&quot; {
   capabilities = [&quot;update&quot;]
 }</code></pre>
-        <p>Use TLS verification on Vault and PostgreSQL, isolate broker and agent OS accounts, and keep audit state and AppRole files out of the harness. Expose a remote dashboard through an authenticated HTTPS reverse proxy. Enable Vault audit separately on the Vault cluster and route operator audit access through your existing controls.</p>
+        <p>Use TLS verification on Vault and PostgreSQL, isolate broker and agent OS accounts, and keep audit state and AppRole files out of the harness. Expose a remote dashboard through an HTTPS reverse proxy and preserve the original Host header. Enable Vault audit separately on the Vault cluster and route operator audit access through your existing controls.</p>
         </section>
         <section id="troubleshooting" class="level2">
         <h2>Troubleshooting</h2>
@@ -259,7 +299,7 @@ path &quot;sys/leases/revoke/database/creds/catalog/*&quot; {
         </tr>
         <tr class="odd">
         <td>Dashboard unavailable</td>
-        <td>Check that <code>DashboardAddress</code> is enabled and that the browser uses loopback or the configured <code>DashboardHost</code>. In Compose, check <code>docker compose ps</code> and <code>docker compose logs broker vault</code>.</td>
+        <td>Check that <code>DashboardAddress</code> is enabled and that the browser uses the exact configured <code>DashboardAuth.Origin</code>. In Compose, check <code>docker compose ps</code> and <code>docker compose logs broker vault</code>.</td>
         </tr>
         </tbody>
         </table>

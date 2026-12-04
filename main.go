@@ -17,6 +17,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	bolt "go.etcd.io/bbolt"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func main() {
@@ -30,9 +31,24 @@ func main() {
 var version = "dev"
 
 func run(args []string) error {
-	usage := errors.New("usage: khajaane serve CONFIG | khajaane mcp SOCKET | khajaane call SOCKET OPERATION [JSON_OBJECT|-] | khajaane audit STATE | khajaane --version")
+	usage := errors.New("usage: khajaane serve CONFIG | khajaane mcp SOCKET | khajaane call SOCKET OPERATION [JSON_OBJECT|-] | khajaane audit STATE | khajaane password-hash | khajaane --version")
 	if len(args) == 1 {
 		switch args[0] {
+		case "password-hash":
+			password, err := readBounded(os.Stdin, 74)
+			if err != nil {
+				return errors.New("could not read admin password")
+			}
+			password = bytes.TrimSuffix(bytes.TrimSuffix(password, []byte("\n")), []byte("\r"))
+			if len(password) < 12 || len(password) > 72 {
+				return errors.New("admin password must be 12 to 72 bytes")
+			}
+			hash, err := bcrypt.GenerateFromPassword(password, 12)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintln(os.Stdout, string(hash))
+			return err
 		case "--version":
 			fmt.Fprintln(os.Stdout, "khajaane "+version)
 			return nil
@@ -196,13 +212,17 @@ func serve(ctx context.Context, cfg config) error {
 		endpoints = append(endpoints, endpoint{server, listener})
 	}
 	if cfg.DashboardAddress != "" {
+		auth, err := newDashboardAuth(cfg.DashboardAuth)
+		if err != nil {
+			return fmt.Errorf("configure dashboard authentication: %w", err)
+		}
 		listener, err := net.Listen("tcp", cfg.DashboardAddress)
 		if err != nil {
 			return fmt.Errorf("bind operator dashboard: %w", err)
 		}
 		defer listener.Close()
 		endpoints = append(endpoints, endpoint{&http.Server{
-			Handler: b.dashboard(), ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second,
+			Handler: b.dashboard(auth), ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second,
 			WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10,
 		}, listener})
 	}
