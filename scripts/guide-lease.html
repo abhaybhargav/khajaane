@@ -1,0 +1,8 @@
+<figure class="lease" aria-labelledby="lease-title">
+  <figcaption id="lease-title">One lease per database operation</figcaption>
+  <ol>
+    <li><strong>Issue</strong><span>Vault creates a short-lived PostgreSQL login.</span></li>
+    <li><strong>Query</strong><span>The broker runs the configured read-only SQL.</span></li>
+    <li><strong>Revoke</strong><span>The broker closes the connection and asks Vault to revoke the lease.</span></li>
+  </ol>
+</figure>

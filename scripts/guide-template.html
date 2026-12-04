@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Run Khajaane, connect an agent, and configure Vault-backed access to HTTP services and PostgreSQL.">
+  <meta name="color-scheme" content="light dark">
+  <title>Khajaane · Usage guide</title>
+  <link rel="stylesheet" href="guide.css">
+  <script src="guide.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#guide">Skip to the guide</a>
+  <header class="topbar">
+    <div class="frame topbar-inner">
+      <a class="brand" href="#khajaane"><span class="brand-mark" aria-hidden="true">K</span>Khajaane</a>
+      <nav class="top-links" aria-label="Project links">
+        <a href="$repository$">GitHub</a>
+        <a href="$repository$/releases/latest">Releases</a>
+      </nav>
+      <label class="appearance">Theme
+        <select id="appearance">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </div>
+  </header>
+  <main id="khajaane">
+    <section class="hero">
+      <div class="frame hero-inner">
+        <div class="hero-copy">
+          <h1>Khajaane</h1>
+          <p class="hero-subtitle">A credential broker for AI agents.</p>
+          <p>Give agents access to approved services through named operations. Khajaane retrieves credentials from Vault and authenticates upstream requests inside the broker.</p>
+          <div class="hero-actions">
+            <a class="button primary" href="#run-the-compose-demo">Run the Compose demo <span aria-hidden="true">↓</span></a>
+            <a class="button secondary" href="#install-the-agent-skills-and-cli">Install CLI &amp; skills</a>
+          </div>
+        </div>
+        <figure class="architecture" aria-labelledby="architecture-title">
+          <figcaption id="architecture-title">How an agent call works</figcaption>
+          <div class="flow">
+            <div class="node agent"><strong>AI agent</strong><span>MCP or CLI</span></div>
+            <div class="flow-link agent-link"><span>Alias + input</span><b aria-hidden="true">⇄</b></div>
+            <div class="node broker"><strong>Khajaane</strong><span>Role allowlist</span></div>
+            <div class="flow-link service-link"><span>Service call</span><b aria-hidden="true">⇄</b></div>
+            <div class="node upstream"><strong>Upstream</strong><span>HTTP or PostgreSQL</span></div>
+            <div class="vault-link"><b aria-hidden="true">↕</b><span>AppRole · KV or lease</span></div>
+            <div class="node vault"><strong>Vault</strong><span>Secrets and leases</span></div>
+          </div>
+          <p>The broker authenticates the upstream call and returns the permitted result to the agent.</p>
+        </figure>
+      </div>
+    </section>
+    <div class="frame guide-layout" id="guide">
+      <aside class="contents" aria-label="Guide navigation">
+        <nav aria-label="On this page">
+          <h2>On this page</h2>
+          $toc$
+        </nav>
+      </aside>
+      <article class="guide" aria-label="Usage guide">
+        $body$
+      </article>
+    </div>
+  </main>
+  <footer class="frame footer">
+    <a href="$repository$">Khajaane on GitHub</a>
+    <a href="#khajaane">Back to top ↑</a>
+  </footer>
+</body>
+</html>
