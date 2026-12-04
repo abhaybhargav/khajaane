@@ -29,6 +29,7 @@
 <ul>
 <li><a href="#khajaane" id="toc-khajaane">Khajaane</a>
 <ul>
+<li><a href="#install-the-agent-skills-and-cli" id="toc-install-the-agent-skills-and-cli">Install the agent skills and CLI</a></li>
 <li><a href="#run-the-compose-demo" id="toc-run-the-compose-demo">Run the Compose demo</a></li>
 <li><a href="#build-and-configure" id="toc-build-and-configure">Build and configure</a></li>
 <li><a href="#call-through-mcp" id="toc-call-through-mcp">Call through MCP</a></li>
@@ -45,6 +46,24 @@
 <p><a href="https://github.com/abhaybhargav/khajaane">Source repository</a></p>
 <p><a href="https://abhaybhargav.github.io/khajaane/">Read the published guide</a></p>
 <p>Khajaane means “treasury” in Kannada. It is a Vault-backed credential broker for AI agents. An agent supplies an operation name and an optional JSON object. The Go daemon resolves the name against its role policy. For HTTP, it reads a Vault KV v2 field and authenticates the configured upstream request. For PostgreSQL, it obtains a short-lived login from the Vault database secrets engine and runs the configured query. The agent receives the permitted result. The Unix socket API and the stdio MCP adapter use the same policy.</p>
+<h2 id="install-the-agent-skills-and-cli">Install the agent skills and CLI</h2>
+<p>The <a href="https://github.com/abhaybhargav/khajaane/tree/main/skills/khajaane">Khajaane skill</a> teaches agents to use an assigned socket or MCP tool without handling credentials. The <a href="https://github.com/abhaybhargav/khajaane/tree/main/skills/khajaane-operator">operator skill</a> covers provisioning, role policies, and verification. Install the operator skill only in a harness used by an authorized operator.</p>
+<p>For Codex, use the project’s <code>.agents/skills/</code> directory. For Claude Code, use <code>.claude/skills/</code>. Copy the desired skill folder with its <code>SKILL.md</code> into that directory. To install the call skill from a clone of this repository into your current project:</p>
+<pre class="sh"><code>git clone https://github.com/abhaybhargav/khajaane.git /tmp/khajaane-skills
+mkdir -p .agents/skills                 # Use .claude/skills for Claude Code
+cp -R /tmp/khajaane-skills/skills/khajaane .agents/skills/
+# Add khajaane-operator only to an operator&#39;s harness.</code></pre>
+<p>Download the platform archive and checksum list from <a href="https://github.com/abhaybhargav/khajaane/releases/latest">GitHub Releases</a>. Archive names use <code>linux</code> or <code>darwin</code> with <code>amd64</code> for x86-64 and <code>arm64</code> for ARM64. Verify the archive before extracting it. For example, on Linux x86-64:</p>
+<pre class="sh"><code>grep &#39;  khajaane_0.1.0_linux_amd64.tar.gz$&#39; SHA256SUMS | sha256sum -c -
+tar -xzf khajaane_0.1.0_linux_amd64.tar.gz
+install -d &quot;$HOME/.local/bin&quot;
+install -m 0755 khajaane &quot;$HOME/.local/bin/khajaane&quot;
+&quot;$HOME/.local/bin/khajaane&quot; --version</code></pre>
+<p>On macOS, use <code>shasum -a 256 -c -</code> in place of <code>sha256sum -c -</code>. Add the install directory to your PATH or configure your harness with the absolute executable path. The skill needs either a configured MCP server or both the CLI and an assigned broker socket. Skills supply operating instructions and the broker enforces access.</p>
+<p>Use the same executable for MCP or shell calls:</p>
+<pre class="sh"><code>khajaane mcp /absolute/path/to/agent.sock
+khajaane call /absolute/path/to/agent.sock list-catalog
+printf &#39;%s&#39; &#39;{&quot;sku&quot;:&quot;A-100&quot;}&#39; | khajaane call /absolute/path/to/agent.sock find-item -</code></pre>
 <h2 id="run-the-compose-demo">Run the Compose demo</h2>
 <p>Clone the repository and start the demo:</p>
 <pre class="sh"><code>git clone https://github.com/abhaybhargav/khajaane.git

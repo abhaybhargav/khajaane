@@ -4,6 +4,39 @@
 
 Khajaane means “treasury” in Kannada. It is a Vault-backed credential broker for AI agents. An agent supplies an operation name and an optional JSON object. The Go daemon resolves the name against its role policy. For HTTP, it reads a Vault KV v2 field and authenticates the configured upstream request. For PostgreSQL, it obtains a short-lived login from the Vault database secrets engine and runs the configured query. The agent receives the permitted result. The Unix socket API and the stdio MCP adapter use the same policy.
 
+## Install the agent skills and CLI
+
+The [Khajaane skill](https://github.com/abhaybhargav/khajaane/tree/main/skills/khajaane) teaches agents to use an assigned socket or MCP tool without handling credentials. The [operator skill](https://github.com/abhaybhargav/khajaane/tree/main/skills/khajaane-operator) covers provisioning, role policies, and verification. Install the operator skill only in a harness used by an authorized operator.
+
+For Codex, use the project’s `.agents/skills/` directory. For Claude Code, use `.claude/skills/`. Copy the desired skill folder with its `SKILL.md` into that directory. To install the call skill from a clone of this repository into your current project:
+
+```sh
+git clone https://github.com/abhaybhargav/khajaane.git /tmp/khajaane-skills
+mkdir -p .agents/skills                 # Use .claude/skills for Claude Code
+cp -R /tmp/khajaane-skills/skills/khajaane .agents/skills/
+# Add khajaane-operator only to an operator's harness.
+```
+
+Download the platform archive and checksum list from [GitHub Releases](https://github.com/abhaybhargav/khajaane/releases/latest). Archive names use `linux` or `darwin` with `amd64` for x86-64 and `arm64` for ARM64. Verify the archive before extracting it. For example, on Linux x86-64:
+
+```sh
+grep '  khajaane_0.1.0_linux_amd64.tar.gz$' SHA256SUMS | sha256sum -c -
+tar -xzf khajaane_0.1.0_linux_amd64.tar.gz
+install -d "$HOME/.local/bin"
+install -m 0755 khajaane "$HOME/.local/bin/khajaane"
+"$HOME/.local/bin/khajaane" --version
+```
+
+On macOS, use `shasum -a 256 -c -` in place of `sha256sum -c -`. Add the install directory to your PATH or configure your harness with the absolute executable path. The skill needs either a configured MCP server or both the CLI and an assigned broker socket. Skills supply operating instructions and the broker enforces access.
+
+Use the same executable for MCP or shell calls:
+
+```sh
+khajaane mcp /absolute/path/to/agent.sock
+khajaane call /absolute/path/to/agent.sock list-catalog
+printf '%s' '{"sku":"A-100"}' | khajaane call /absolute/path/to/agent.sock find-item -
+```
+
 ## Run the Compose demo
 
 From this directory, run:

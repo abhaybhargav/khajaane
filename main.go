@@ -27,8 +27,20 @@ func main() {
 	}
 }
 
+const version = "0.1.0"
+
 func run(args []string) error {
-	usage := errors.New("usage: broker serve CONFIG | broker mcp SOCKET | broker call SOCKET OPERATION [JSON_OBJECT] | broker audit STATE")
+	usage := errors.New("usage: khajaane serve CONFIG | khajaane mcp SOCKET | khajaane call SOCKET OPERATION [JSON_OBJECT|-] | khajaane audit STATE | khajaane --version")
+	if len(args) == 1 {
+		switch args[0] {
+		case "--version":
+			fmt.Fprintln(os.Stdout, "khajaane "+version)
+			return nil
+		case "-h", "--help":
+			fmt.Fprintln(os.Stdout, usage)
+			return nil
+		}
+	}
 	if len(args) < 2 {
 		return usage
 	}
@@ -55,7 +67,7 @@ func run(args []string) error {
 		}
 		client := localClient(args[1])
 		defer client.CloseIdleConnections()
-		server := mcp.NewServer(&mcp.Implementation{Name: "khajaane", Version: "0.1.0"}, nil)
+		server := mcp.NewServer(&mcp.Implementation{Name: "khajaane", Version: version}, nil)
 		registerTool(server, client)
 		return server.Run(ctx, &mcp.StdioTransport{})
 	case "call":
@@ -64,7 +76,15 @@ func run(args []string) error {
 		}
 		in := input{Operation: args[2]}
 		if len(args) == 4 {
-			if err := decode(bytes.NewBufferString(args[3]), &in.Body, false); err != nil || in.Body == nil {
+			body := []byte(args[3])
+			if args[3] == "-" {
+				var err error
+				body, err = readBounded(os.Stdin, maxPayload)
+				if err != nil {
+					return errors.New("could not read JSON body from stdin")
+				}
+			}
+			if err := decode(bytes.NewReader(body), &in.Body, false); err != nil || in.Body == nil {
 				return errors.New("expected a JSON object")
 			}
 		}
