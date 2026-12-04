@@ -1,1 +1,1 @@
-{"mcpServers":{"credential-broker":{"command":"/usr/local/bin/broker","args":["mcp","/sockets/reader/broker.sock"]}}}
+{"mcpServers":{"khajaane":{"command":"/usr/local/bin/broker","args":["mcp","/sockets/reader/broker.sock"]}}}

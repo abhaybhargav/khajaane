@@ -55,7 +55,7 @@ func (p *postgresOperation) validate(allowDemo bool) error {
 	}
 	cfg.Fallbacks = nil
 	cfg.ConnectTimeout = 4 * time.Second
-	cfg.RuntimeParams = map[string]string{"application_name": "credential-broker", "statement_timeout": "5000"}
+	cfg.RuntimeParams = map[string]string{"application_name": "khajaane", "statement_timeout": "5000"}
 	p.connection = cfg
 	return nil
 }

@@ -55,7 +55,7 @@ func run(args []string) error {
 		}
 		client := localClient(args[1])
 		defer client.CloseIdleConnections()
-		server := mcp.NewServer(&mcp.Implementation{Name: "credential-broker", Version: "0.1.0"}, nil)
+		server := mcp.NewServer(&mcp.Implementation{Name: "khajaane", Version: "0.1.0"}, nil)
 		registerTool(server, client)
 		return server.Run(ctx, &mcp.StdioTransport{})
 	case "call":

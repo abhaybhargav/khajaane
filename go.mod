@@ -1,4 +1,4 @@
-module credential-broker
+module github.com/abhaybhargav/khajaane
 
 go 1.26.0
 

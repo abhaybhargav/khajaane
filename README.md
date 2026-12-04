@@ -1,8 +1,8 @@
-# Vault credential broker for AI agents
+# Khajaane
 
-[Read the published guide](https://abhaybhargav.github.io/credential-broker/)
+[Read the published guide](https://abhaybhargav.github.io/khajaane/)
 
-The agent supplies an operation name and an optional JSON object. The Go daemon resolves the name against its role policy. For HTTP, it reads a Vault KV v2 field and authenticates the configured upstream request. For PostgreSQL, it obtains a short-lived login from the Vault database secrets engine and runs the configured query. The agent receives the permitted result. The Unix socket API and the stdio MCP adapter use the same policy.
+Khajaane means “treasury” in Kannada. It is a Vault-backed credential broker for AI agents. An agent supplies an operation name and an optional JSON object. The Go daemon resolves the name against its role policy. For HTTP, it reads a Vault KV v2 field and authenticates the configured upstream request. For PostgreSQL, it obtains a short-lived login from the Vault database secrets engine and runs the configured query. The agent receives the permitted result. The Unix socket API and the stdio MCP adapter use the same policy.
 
 ## Run the Compose demo
 
@@ -71,16 +71,16 @@ The executable and socket path below are local to the harness. MCP runs as the a
 **Claude Code**
 
 ```sh
-claude mcp add --transport stdio credential-broker -- \
-  /opt/credential-broker/broker mcp /run/credential-broker/agent.sock
+claude mcp add --transport stdio khajaane -- \
+  /opt/khajaane/broker mcp /run/khajaane/agent.sock
 ```
 
 **Codex**
 
 ```toml
-[mcp_servers.credential_broker]
-command = "/opt/credential-broker/broker"
-args = ["mcp", "/run/credential-broker/agent.sock"]
+[mcp_servers.khajaane]
+command = "/opt/khajaane/broker"
+args = ["mcp", "/run/khajaane/agent.sock"]
 ```
 
 Call the MCP tool `broker_call` with `{"operation":"github-user"}`. Give the agent the aliases it is expected to use and the allowed request inputs.
@@ -94,8 +94,8 @@ from agents.mcp import MCPServerStdio
 async def run():
     async with MCPServerStdio(
         params={
-            "command": "/opt/credential-broker/broker",
-            "args": ["mcp", "/run/credential-broker/agent.sock"],
+            "command": "/opt/khajaane/broker",
+            "args": ["mcp", "/run/khajaane/agent.sock"],
         },
         client_session_timeout_seconds=40,
     ) as server:
@@ -109,14 +109,14 @@ async def run():
 
 **LangChain**
 
-Import `github_tool` from [the example adapter](examples/langchain_tool.py) and pass `github_tool("/run/credential-broker/agent.sock")` in the agent's tools list. It requires `httpx` and `langchain-core`. You can also connect an MCP-enabled LangChain client to the same stdio command. Each framework's model-provider authentication is configured independently from the upstream credentials managed here.
+Import `github_tool` from [the example adapter](examples/langchain_tool.py) and pass `github_tool("/run/khajaane/agent.sock")` in the agent's tools list. It requires `httpx` and `langchain-core`. You can also connect an MCP-enabled LangChain client to the same stdio command. Each framework's model-provider authentication is configured independently from the upstream credentials managed here.
 
 ## Call from any harness with shell or Unix socket access
 
 ```sh
-/opt/credential-broker/broker call /run/credential-broker/agent.sock github-user
+/opt/khajaane/broker call /run/khajaane/agent.sock github-user
 
-curl --unix-socket /run/credential-broker/agent.sock \
+curl --unix-socket /run/khajaane/agent.sock \
   http://broker/v1/call -H 'Content-Type: application/json' \
   -d '{"operation":"github-user"}'
 ```

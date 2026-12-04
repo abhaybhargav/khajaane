@@ -1,6 +1,6 @@
 {
-  "Socket": "/run/credential-broker/agent.sock",
-  "State": "/var/lib/credential-broker/audit.db",
+  "Socket": "/run/khajaane/agent.sock",
+  "State": "/var/lib/khajaane/audit.db",
   "VaultAddress": "https://vault.example.com",
   "Operations": {
     "github-user": {
@@ -18,7 +18,7 @@
     }
   },
   "VaultAppRole": {
-    "RoleIDFile": "/run/credential-broker-private/role-id",
-    "SecretIDFile": "/run/credential-broker-private/secret-id"
+    "RoleIDFile": "/run/khajaane-private/role-id",
+    "SecretIDFile": "/run/khajaane-private/secret-id"
   }
 }
