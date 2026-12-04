@@ -17,10 +17,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - name: Test
@@ -45,7 +45,7 @@ jobs:
           unpacked="$(mktemp -d)"
           tar -xzf "${archive[0]}" -C "$unpacked"
           test "$("$unpacked/khajaane" --version)" = "khajaane $version"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: khajaane-release
           path: dist/
@@ -58,7 +58,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: khajaane-release
           path: dist
